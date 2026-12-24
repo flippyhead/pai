@@ -13,6 +13,9 @@
 - Commit work in progress (a WIP commit is fine) before stashing, switching branches or starting agents in worktrees.
 - Never rename the branch of an open PR (it closes the PR).
 - When handling review feedback, read both inline review threads and PR-level comments.
+- Never merge before Codex has finished on the PR's latest commit and every finding is fixed or answered. It doesn't re-review on push: comment `@codex review` after each one.
+- If a PR touches sign-in or permissions, payments, database migrations or data deletion, public uploads, or anything that sends or deletes messages, get it green, then ask me before merging, unless I already said to merge that change.
+- Never bypass merge rules: no `--admin`, no `codex-override` label (only I add it), no editing or disabling rulesets. If GitHub refuses a merge, tell me which requirement is missing.
 - A review subagent that goes idle without a verdict has failed. Ask once for its conclusions, then start a fresh reviewer; after two failures, review it yourself and say so.
 - After a merge, remove only the worktrees you created.
 
