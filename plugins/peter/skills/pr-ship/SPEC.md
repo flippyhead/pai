@@ -1,6 +1,8 @@
 # `/pr-ship` skill — design
 
-> **2026-11-09:** Reviewer switched from Qodo to Codex (ChatGPT Codex Connector). The Qodo-specific settle mechanics below are historical; SKILL.md has the current check (a `chatgpt-codex-connector[bot]` PR review whose `commit_id` == HEAD).
+> **2026-11-09:** Reviewer switched from Qodo to Codex (ChatGPT Codex Connector). Remaining Qodo mentions, including "Detection signals", are historical; SKILL.md has the current check (the `codex-review-state:v1` marker says `completed` for HEAD).
+>
+> **2026-12-24:** Reworked for GitHub merge rules: a PR, a `verify` check, a `codex-review` commit status on the latest commit and, in some repos, resolved threads. An audit found PRs merged before Codex finished, or after a last push it never reviewed. Codex doesn't re-review on push, so the skill asks after each one, and a timeout never leads to a merge.
 
 ## Problem
 
@@ -53,11 +55,11 @@ A single skill, `/pr-ship`, that auto-loops through review-fix-push until the PR
 ### 2. Loop body
 
 ```
-┌─ 2a. Settle: wait for checks + qodo on current HEAD SHA
+┌─ 2a. Settle: wait for checks + Codex on current HEAD SHA
 ├─ 2b. Gather feedback (5 sources)
 ├─ 2c. Exit check: clean → merge
 ├─ 2d. Categorize feedback
-├─ 2e. Resolve merge conflicts (bail if non-trivial)
+├─ 2e. Merge the base in if conflicting or BEHIND (bail if non-trivial)
 ├─ 2f. Fix FIX items, verify locally, push
 ├─ 2g'. Resolve threads / reply to comments
 ├─ 2g. Bail check: same feedback twice? local CI repro fail?
@@ -69,14 +71,12 @@ A single skill, `/pr-ship`, that auto-loops through review-fix-push until the PR
 Poll every 30s, max 15 min per phase. "Settled" requires:
 
 1. All check runs in a terminal state (no `pending`/`in_progress`).
-2. Qodo's persistent review reflects current HEAD SHA. Two acceptable signals — combined as OR, never AND:
-   - **Canonical (always works):** persistent comment whose body starts with `<h3>Code Review by Qodo</h3>` has `updated_at > head commit's committer.date`. Qodo always edits this comment in place after re-analyzing — present on every iteration.
-   - **Optional fast-path:** issue comment whose body starts with `**[Persistent review]` and contains the full HEAD SHA. Posted inconsistently — appears on some pushes but not others. When present, accept early; when absent, fall back to the canonical signal. **Never block on this alone.**
+2. Codex's summary-comment marker says `completed` for the current HEAD SHA. `failed` is not reviewed: ask once more, then bail.
 3. ≥60s since the last check completed.
 
-**Fallback nudge:** if 3 min pass after our push with no qodo activity on the new SHA, post `/review` as an issue comment. Once per push.
+**Asking for a review:** post `@codex review` straight after every push that follows a completed review, once per pushed commit. Wait 3 min first only for the first automatic review.
 
-**Timeout:** 15 min per settle phase → proceed with whatever exists, note timeout. No global wall-clock cap.
+**Timeout:** 15 min per settle phase, never leading to a merge. Codex not `completed` on HEAD → bail. Only checks pending → gather feedback, then bail on a second timeout for the same HEAD. No global wall-clock cap.
 
 #### 2b. Gather feedback (5 sources)
 
@@ -85,16 +85,16 @@ Poll every 30s, max 15 min per phase. "Settled" requires:
 | Review threads | `gh api repos/{o}/{r}/pulls/{pr}/comments` | Inline comments — resolvable via GraphQL |
 | Reviews | `gh api repos/{o}/{r}/pulls/{pr}/reviews` | APPROVE / REQUEST_CHANGES verdicts + body |
 | Issue comments | `gh api repos/{o}/{r}/issues/{pr}/comments` | Bot reviews (qodo) — not resolvable, must reply |
-| Check runs | `gh pr checks {pr} --json name,state,conclusion` | CI/build/lint/deploy failures |
-| Merge state | `gh pr view {pr} --json mergeable,mergeStateStatus` | Detect conflicts |
+| Check runs | `gh pr checks {pr} --json name,state,bucket,link` | CI/build/lint/deploy failures |
+| Merge state | `gh pr view {pr} --json mergeable,mergeStateStatus` | Detect conflicts, out-of-date branch |
 
 #### 2c. Exit check
 
 Exit to merge step when **all** are true:
-- No FIX items in latest gather.
-- All checks green (no `failure`/`cancelled`/`timed_out`/etc.).
-- Qodo's persistent comment reflects current HEAD SHA.
-- `mergeable == MERGEABLE` AND `mergeStateStatus` ∈ `{CLEAN, UNSTABLE}`.
+- No FIX items left; every finding fixed or answered; no unresolved review threads.
+- All checks green (`bucket` is `pass` or `skipping`).
+- Codex status for the current HEAD SHA is `completed`, not merely present.
+- `mergeable == MERGEABLE` AND `mergeStateStatus` ∈ `{CLEAN, UNSTABLE}`. `BLOCKED` means a rule is unmet: find which one, meet it or bail and name it.
 
 #### 2d. Categorize
 
@@ -106,33 +106,37 @@ Per `superpowers:receiving-code-review`:
 - **SKIP-INCORRECT** — reviewer is technically wrong; reply with reasoning.
 - **SKIP-SUBJECTIVE** — style preference without clear benefit; reply briefly.
 
-SKIP-* items are replied-to but do not block the merge gate. Priority for FIX: Security > Bugs > CLAUDE.md convention violations > Code quality > Style.
+SKIP-* items need no code change, but each needs a reply and a resolved thread before merging. Priority for FIX: Security > Bugs > CLAUDE.md convention violations > Code quality > Style.
 
 #### 2e–2f. Fix + verify + push
 
-- Resolve merge conflicts first (if any).
+- Merge the base in first if there are conflicts or the branch is `BEHIND`.
 - Read files first; minimal focused edits.
 - Run CLAUDE.md "Verification before marking work complete" gates.
 - Commit + push.
 
 #### 2g'. Resolve threads / reply
 
-- Review threads (resolvable): for FIX, resolve via GraphQL `resolveReviewThread`. For SKIP, reply with reasoning.
+- Review threads (resolvable): reply first (what fixed it, or why it was skipped), then resolve via GraphQL `resolveReviewThread`. Never resolve without a reply.
 - Issue comments (not resolvable): reply once summarizing fixed + skipped. Always reply.
 - Review bodies: reply if body had actionable feedback; skip pure APPROVE.
 
 #### 2g. Bail conditions
 
-Three:
+Five:
 1. **Same feedback flagged twice in a row.** Track each item by stable fingerprint. If iteration N+1 reflags what we fixed in N → bail.
 2. **CI failure that also fails locally** after our fix (or Vercel-only failures we can't repro) → bail.
 3. **Merge conflict needs human judgment** (both sides materially changed same lines, intent unclear) → bail.
+4. **Codex hasn't completed HEAD** by the timeout, or failed twice → bail.
+5. **GitHub blocks or refuses the merge** for a requirement we can't meet → bail, naming it.
 
 Bail = stop loop, post status comment on PR, print summary, do **not** merge, leave worktree if we created it, exit non-zero.
 
 ### 3. Merge
 
-- **Default:** `gh pr merge <pr> --squash --delete-branch`.
+- **Risk rule:** sign-in or permissions, payments, database migrations or data deletion, public uploads, or sending/deleting messages → once green, get Peter's yes first, unless he already said to merge this change.
+- **No bypassing:** never `--admin`, never add `codex-override`, never edit or disable a ruleset.
+- **Default:** `gh pr merge <pr> --squash --delete-branch --match-head-commit <reviewed sha>`.
 - **`--confirm-merge`:** print one-line summary and wait for `y/n` before merging.
 - Verify merge succeeded (`gh pr view <pr> --json state` → `MERGED`).
 
