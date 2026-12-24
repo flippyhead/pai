@@ -194,9 +194,9 @@ Per `superpowers:receiving-code-review`:
 - Codex review-body finding: `(file, line, normalized first ~60 chars of finding text)`.
 - Check failure: `(check_name, first non-empty error line)`.
 
-### 2e. Resolve merge conflicts (if any)
+### 2e. Merge the base in (conflicts or out of date)
 
-If `mergeable == "CONFLICTING"` or `mergeStateStatus == "DIRTY"`, conflicts come BEFORE other fixes:
+If `mergeable == "CONFLICTING"` or `mergeStateStatus` is `DIRTY` (conflicts) or `BEHIND` (a rule requires the branch to be up to date), do this BEFORE other fixes:
 
 ```bash
 git -C "$WORK_DIR" fetch origin
@@ -204,7 +204,7 @@ BASE=$(gh pr view "$PR" --json baseRefName --jq .baseRefName)
 git -C "$WORK_DIR" merge "origin/$BASE"
 ```
 
-If conflicts: read each conflicted file, understand both sides, keep intent of both where possible. If base removed code → keep the removal (likely intentional). If both sides materially changed the same lines and intent isn't obvious → **bail** (2g condition 3). After resolution, run verification gates, commit, push, ask Codex to review (2a), loop back to 2a.
+If conflicts: read each conflicted file, understand both sides, keep intent of both where possible. If base removed code → keep the removal (likely intentional). If both sides materially changed the same lines and intent isn't obvious → **bail** (2g condition 3). Once merged, run verification gates, commit if needed, push, ask Codex to review (2a), loop back to 2a.
 
 ### 2f. Fix valid issues + verify + push
 
@@ -323,8 +323,9 @@ Skip the question only if he already said to merge this change; the standing "la
 ### Default mode
 
 ```bash
-# HEAD_SHA = the commit 2a saw `completed`; the merge is refused if anyone pushed since
-gh pr merge "$PR" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+# HEAD_SHA = the commit 2a saw `completed`; the merge is refused if anyone pushed since.
+# Shell variables may not survive between Bash calls: set it to that literal SHA, never re-fetch it here.
+gh pr merge "$PR" --squash --delete-branch --match-head-commit "${HEAD_SHA:?set to the SHA Codex completed}"
 ```
 
 `--delete-branch` deletes the **remote** branch. Local + worktree cleanup is step 4.

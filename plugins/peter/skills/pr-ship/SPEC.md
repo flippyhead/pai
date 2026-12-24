@@ -59,7 +59,7 @@ A single skill, `/pr-ship`, that auto-loops through review-fix-push until the PR
 ├─ 2b. Gather feedback (5 sources)
 ├─ 2c. Exit check: clean → merge
 ├─ 2d. Categorize feedback
-├─ 2e. Resolve merge conflicts (bail if non-trivial)
+├─ 2e. Merge the base in if conflicting or BEHIND (bail if non-trivial)
 ├─ 2f. Fix FIX items, verify locally, push
 ├─ 2g'. Resolve threads / reply to comments
 ├─ 2g. Bail check: same feedback twice? local CI repro fail?
@@ -86,7 +86,7 @@ Poll every 30s, max 15 min per phase. "Settled" requires:
 | Reviews | `gh api repos/{o}/{r}/pulls/{pr}/reviews` | APPROVE / REQUEST_CHANGES verdicts + body |
 | Issue comments | `gh api repos/{o}/{r}/issues/{pr}/comments` | Bot reviews (qodo) — not resolvable, must reply |
 | Check runs | `gh pr checks {pr} --json name,state,bucket,link` | CI/build/lint/deploy failures |
-| Merge state | `gh pr view {pr} --json mergeable,mergeStateStatus` | Detect conflicts |
+| Merge state | `gh pr view {pr} --json mergeable,mergeStateStatus` | Detect conflicts, out-of-date branch |
 
 #### 2c. Exit check
 
@@ -110,7 +110,7 @@ SKIP-* items need no code change, but each needs a reply and a resolved thread b
 
 #### 2e–2f. Fix + verify + push
 
-- Resolve merge conflicts first (if any).
+- Merge the base in first if there are conflicts or the branch is `BEHIND`.
 - Read files first; minimal focused edits.
 - Run CLAUDE.md "Verification before marking work complete" gates.
 - Commit + push.
