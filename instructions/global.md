@@ -26,6 +26,7 @@ Be concise and direct. Cut words that don't change the meaning.
 
 ## Writing style
 - Anything I will post or send is written in my voice (use the my-writing-style skill) with no em dashes, en dashes or double hyphens.
+- On public forums, keep replies short and casual so they never read as AI, and ignore bad-faith snark (answer only constructive questions or criticism).
 
 ## AI Brain
 - When a conversation touches my priorities, projects or people, recall context from the AI Brain before answering. Load pinned lists when advising on priorities or time.
