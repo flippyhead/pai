@@ -83,6 +83,12 @@ class SignTest(unittest.TestCase):
         p.write_text(json.dumps(plan))
         self.assertIn("digital signature", self.run_("preview", p).stderr)
 
+    def test_key_is_read_once_per_run(self):
+        sys.path.insert(0, str(SCRIPT.parent)); import sign
+        calls = []; sign.read_key = lambda create: calls.append(create) or b"k"
+        sign.key(create=True); sign.key(); sign.key()
+        self.assertEqual(calls, [True])
+
     def test_other_people_need_authority(self):
         _, p = self.plan("alex"); d = self.digest(p)
         self.assertIn("alex", self.run_("sign", p, "--digest", d, "--approved", "yes").stderr)

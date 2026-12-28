@@ -12,7 +12,7 @@ PLAN.json: {"source": "/abs/doc.pdf", "items": [
   {"page": 1, "text": "12/28/2026", "at": [x, baseline_y], "size": 11}]}
 Coordinates are points from the top left of the page as displayed.
 """
-import argparse, datetime, functools, hashlib, io, json, os, re, subprocess, sys, tempfile
+import argparse, datetime, hashlib, io, json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 import fitz
@@ -26,8 +26,17 @@ SERVICE = "sign-document marks"
 CUES = re.compile(r"signature|signed|sign here|initial|\bdate\b|^by:|_{4,}", re.I)
 
 
-@functools.lru_cache(maxsize=None)
+_key = None
+
+
 def key(create=False):
+    """The key, read at most once per run: every read is a macOS prompt."""
+    global _key
+    _key = _key or read_key(create)
+    return _key
+
+
+def read_key(create):
     if os.environ.get("SIGN_DOCUMENT_KEY"):  # tests
         return os.environ["SIGN_DOCUMENT_KEY"].encode()
     r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-w"], capture_output=True, text=True)
