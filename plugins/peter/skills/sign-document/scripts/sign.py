@@ -67,7 +67,8 @@ def load_mark(person, kind):
 
 def cmd_import(a):
     if a.file.lower().endswith(".pdf"):
-        page = fitz.open(a.file)[a.page - 1]
+        doc = fitz.open(a.file)  # keep a reference: a page dies with its document
+        page = doc[a.page - 1]
         clip = fitz.Rect(*map(float, a.rect.split(","))) if a.rect else None
         img = Image.open(io.BytesIO(page.get_pixmap(dpi=600, clip=clip).tobytes("png")))
     else:

@@ -89,6 +89,11 @@ class SignTest(unittest.TestCase):
         sign.key(create=True); sign.key(); sign.key()
         self.assertEqual(calls, [True])
 
+    def test_imports_a_mark_from_a_pdf_area(self):
+        doc = fitz.open(); doc.new_page().insert_image(fitz.Rect(100, 100, 300, 170), filename=str(self.t / "m.png")); doc.save(self.t / "m.pdf")
+        self.ok("import", self.t / "m.pdf", "--person", "sam", "--kind", "initials", "--rect", "90,90,310,180")
+        self.assertIn("sam.initials", self.ok("marks"))
+
     def test_other_people_need_authority(self):
         _, p = self.plan("alex"); d = self.digest(p)
         self.assertIn("alex", self.run_("sign", p, "--digest", d, "--approved", "yes").stderr)
