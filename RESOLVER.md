@@ -59,6 +59,12 @@ What I'd actually type → which skill should take it.
 | "auto-review my PRs until I say stop" | `pr-watch` |
 | "stop watching PRs" | `pr-watch` |
 | "PR watch status" | `pr-watch` |
+| "sign this" | `sign-document` |
+| "sign this PDF for me" | `sign-document` |
+| "initial these pages" | `sign-document` |
+| "fill in and sign this form" | `sign-document` |
+| "add my signature" | `sign-document` |
+| "get this signed" | `sign-document` |
 
 ⚠️ = the phrase is real, but the skill's own `description:` doesn't contain
 anything like it, so the router won't match. See the audit below.
