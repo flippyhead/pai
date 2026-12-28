@@ -69,6 +69,20 @@ class SignTest(unittest.TestCase):
         self.assertIn("Already exists", self.run_("sign", p, "--digest", d, "--approved", "yes").stderr)
         self.assertFalse(victim.exists())
 
+    def test_off_page_items_are_refused(self):
+        _, p = self.plan(); good = json.loads(p.read_text())
+        for n, key, value in ((1, "at", [700, 412]), (1, "at", [590, 412]), (1, "at", [300, 900]), (0, "rect", [500, 400, 700, 430])):
+            bad = json.loads(json.dumps(good)); bad["items"][n][key] = value; p.write_text(json.dumps(bad))
+            self.assertIn("off page", self.run_("preview", p).stderr, value)
+
+    def test_digitally_signed_pdf_without_sigflags_is_refused(self):
+        src, p = self.plan(); doc = fitz.open(src)
+        x = doc.get_new_xref(); doc.update_object(x, "<</Type/Sig/ByteRange[0 1 2 3]>>")
+        doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"<</Fields[<</FT/Sig/V {x} 0 R>>]>>")
+        doc.save(self.t / "sig.pdf"); plan = json.loads(p.read_text()); plan["source"] = str(self.t / "sig.pdf")
+        p.write_text(json.dumps(plan))
+        self.assertIn("digital signature", self.run_("preview", p).stderr)
+
     def test_other_people_need_authority(self):
         _, p = self.plan("alex"); d = self.digest(p)
         self.assertIn("alex", self.run_("sign", p, "--digest", d, "--approved", "yes").stderr)

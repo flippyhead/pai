@@ -95,7 +95,9 @@ def open_source(data):
     doc = fitz.open(stream=data, filetype="pdf")
     if doc.needs_pass:
         sys.exit("This PDF needs a password.")
-    if doc.get_sigflags() == 3:
+    # SigFlags is optional, so look for a filled signature itself.
+    if doc.get_sigflags() == 3 or any(
+            doc.xref_get_key(x, "ByteRange")[0] == "array" for x in range(1, doc.xref_length())):
         sys.exit("This PDF already carries a digital signature. Editing it would invalidate that signature.")
     return doc
 
@@ -143,15 +145,22 @@ def render(plan, data, marks):
             sys.exit(f"No page {i['page']}.")
         page = doc[i["page"] - 1]
         page.wrap_contents()
-        box = fitz.Rect(i["rect"]) if "person" in i else fitz.Rect(i["at"], i["at"])
-        if box not in page.rect:
+        if "person" in i:
+            box = fitz.Rect(i["rect"])
+            fits = not box.is_empty and box in page.rect
+        else:
+            size = i.get("size", 11)
+            x, y = i["at"]
+            fits = (page.rect.x0 <= x and x + fitz.get_text_length(i["text"], fontsize=size) <= page.rect.x1
+                    and page.rect.y0 <= y - size and y <= page.rect.y1)
+        if not fits:
             sys.exit(f"Item is off page {i['page']}: {i}")
         if "person" in i:
             page.insert_image(box * page.derotation_matrix, stream=marks[i["person"], i["kind"]],
                               keep_proportion=True, rotate=page.rotation)
         else:
             page.insert_text(fitz.Point(i["at"]) * page.derotation_matrix, i["text"],
-                             fontsize=i.get("size", 11), rotate=page.rotation)
+                             fontsize=size, rotate=page.rotation)
     return doc
 
 
