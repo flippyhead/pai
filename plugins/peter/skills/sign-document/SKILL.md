@@ -6,7 +6,7 @@ description: Sign or initial a PDF with Peter's stored signature marks and save 
 # Sign a document
 
 Tool: `/usr/bin/python3 scripts/sign.py` (local only; `--help` shows the plan format).
-Marks are encrypted in `~/Library/Application Support/sign-document`. Never commit, upload or print one.
+Marks are encrypted in `~/Library/Application Support/sign-document`. Never commit, upload or print one. macOS asks before each use of the key; Peter clicks Allow, never "Always Allow".
 
 1. **Read the whole document.** Tell Peter what it commits the signer to, plus anything odd: blanks, wrong names, dates or amounts.
 2. **Stop if a mark is wrong for it.** Wills, powers of attorney, and anything notarized or witnessed need the signer in person. An e-sign request (DocuSign and similar) is completed by the person it was sent to. Someone else who can sign for themselves is better served by an e-sign request.

@@ -12,7 +12,7 @@ PLAN.json: {"source": "/abs/doc.pdf", "items": [
   {"page": 1, "text": "12/28/2026", "at": [x, baseline_y], "size": 11}]}
 Coordinates are points from the top left of the page as displayed.
 """
-import argparse, datetime, hashlib, io, json, os, re, subprocess, sys, tempfile
+import argparse, datetime, functools, hashlib, io, json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 import fitz
@@ -26,6 +26,7 @@ SERVICE = "sign-document marks"
 CUES = re.compile(r"signature|signed|sign here|initial|\bdate\b|^by:|_{4,}", re.I)
 
 
+@functools.lru_cache(maxsize=None)
 def key(create=False):
     if os.environ.get("SIGN_DOCUMENT_KEY"):  # tests
         return os.environ["SIGN_DOCUMENT_KEY"].encode()
@@ -35,10 +36,11 @@ def key(create=False):
     if not create or list(HOME.glob("*.mark")):
         sys.exit("The key for the stored marks is not readable from the login keychain.")
     k = Fernet.generate_key()
-    # Through stdin, so the key never appears in the process list.
+    # Through stdin, so the key never appears in the process list. The empty -T trusts no
+    # program, so macOS asks the user each time a command reads the key.
     subprocess.run(["security", "-i"], check=True, text=True, capture_output=True,
-                   input=f'add-generic-password -a sign-document -s "{SERVICE}" -w {k.decode()}\n')
-    return key()
+                   input=f'add-generic-password -a sign-document -s "{SERVICE}" -T "" -w {k.decode()}\n')
+    return k
 
 
 def mark_path(person, kind):
@@ -77,20 +79,20 @@ def cmd_import(a):
     p = mark_path(a.person, a.kind)
     if p.exists() and not a.replace:
         sys.exit(f"{a.person} already has {a.kind}. Pass --replace to overwrite.")
-    write_private(p, Fernet(key(create=True)).encrypt(buf.getvalue()))
+    write_private(p, Fernet(key(create=True)).encrypt(buf.getvalue()), replace=a.replace)
     print(f"Stored {a.kind} for {a.person} ({out.width}x{out.height}).")
 
 
-def write_private(path, data):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+def write_private(path, data, replace=False):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_TRUNC if replace else os.O_EXCL), 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
 
 
-def open_source(path):
-    doc = fitz.open(path)
-    if not doc.is_pdf:
+def open_source(data):
+    if b"%PDF-" not in data[:1024]:
         sys.exit("Not a PDF. Convert it first.")
+    doc = fitz.open(stream=data, filetype="pdf")
     if doc.needs_pass:
         sys.exit("This PDF needs a password.")
     if doc.get_sigflags() == 3:
@@ -99,7 +101,7 @@ def open_source(path):
 
 
 def cmd_find(a):
-    doc = open_source(a.file)
+    doc = open_source(Path(a.file).read_bytes())
     for page in doc:
         n = page.number + 1
         words = page.get_text("words")
@@ -123,15 +125,19 @@ def load_plan(path):
     raw = Path(path).read_bytes()
     plan = json.loads(raw)
     src = Path(plan["source"])
-    h = hashlib.sha256(src.read_bytes())
+    # Read once: the bytes hashed here are the bytes rendered and signed.
+    data = src.read_bytes()
+    marks = {}
+    h = hashlib.sha256(data)
     h.update(json.dumps(plan, sort_keys=True).encode())
     for person, kind in sorted({(i["person"], i["kind"]) for i in plan["items"] if "person" in i}):
-        h.update(load_mark(person, kind))
-    return plan, src, h.hexdigest()[:16]
+        marks[person, kind] = load_mark(person, kind)
+        h.update(marks[person, kind])
+    return plan, src, data, marks, h.hexdigest()
 
 
-def render(plan, src):
-    doc = open_source(src)
+def render(plan, data, marks):
+    doc = open_source(data)
     for i in plan["items"]:
         if not 1 <= i["page"] <= len(doc):
             sys.exit(f"No page {i['page']}.")
@@ -141,7 +147,7 @@ def render(plan, src):
         if box not in page.rect:
             sys.exit(f"Item is off page {i['page']}: {i}")
         if "person" in i:
-            page.insert_image(box * page.derotation_matrix, stream=load_mark(i["person"], i["kind"]),
+            page.insert_image(box * page.derotation_matrix, stream=marks[i["person"], i["kind"]],
                               keep_proportion=True, rotate=page.rotation)
         else:
             page.insert_text(fitz.Point(i["at"]) * page.derotation_matrix, i["text"],
@@ -150,8 +156,8 @@ def render(plan, src):
 
 
 def cmd_preview(a):
-    plan, src, digest = load_plan(a.plan)
-    doc = render(plan, src)
+    plan, src, data, marks, digest = load_plan(a.plan)
+    doc = render(plan, data, marks)
     out = Path(tempfile.mkdtemp(prefix="sign-preview-"))
     for n in sorted({i["page"] for i in plan["items"]}):
         p = out / f"page-{n}.png"
@@ -161,7 +167,7 @@ def cmd_preview(a):
 
 
 def cmd_sign(a):
-    plan, src, digest = load_plan(a.plan)
+    plan, src, data, marks, digest = load_plan(a.plan)
     if digest != a.digest:
         sys.exit("The document, plan or marks changed since that preview. Preview again and get a new OK.")
     if not a.approved.strip():
@@ -172,13 +178,14 @@ def cmd_sign(a):
     if missing:
         sys.exit(f"Need --authority for: {', '.join(missing)}")
     dest = src.with_name(f"{src.stem} (signed).pdf")
-    if dest.exists():
+    signed = render(plan, data, marks).tobytes(garbage=3, deflate=True)
+    try:
+        write_private(dest, signed)
+    except FileExistsError:
         sys.exit(f"Already exists: {dest}")
-    data = render(plan, src).tobytes(garbage=3, deflate=True)
-    write_private(dest, data)
     HOME.mkdir(parents=True, exist_ok=True)
     entry = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "source": str(src),
-             "signed": str(dest), "signed_sha256": hashlib.sha256(data).hexdigest(), "people": people,
+             "signed": str(dest), "signed_sha256": hashlib.sha256(signed).hexdigest(), "people": people,
              "approved": a.approved, "authority": authority, "items": plan["items"]}
     fd = os.open(HOME / "log.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a") as f:

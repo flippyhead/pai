@@ -62,6 +62,13 @@ class SignTest(unittest.TestCase):
         src.write_bytes(src.read_bytes() + b"\n")
         self.assertIn("changed", self.run_("sign", p, "--digest", d, "--approved", "yes").stderr)
 
+    def test_never_overwrites_or_follows_links(self):
+        src, p = self.plan(); d = self.digest(p)
+        victim = self.t / "victim"
+        src.with_name(f"{src.stem} (signed).pdf").symlink_to(victim)
+        self.assertIn("Already exists", self.run_("sign", p, "--digest", d, "--approved", "yes").stderr)
+        self.assertFalse(victim.exists())
+
     def test_other_people_need_authority(self):
         _, p = self.plan("alex"); d = self.digest(p)
         self.assertIn("alex", self.run_("sign", p, "--digest", d, "--approved", "yes").stderr)
