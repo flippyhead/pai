@@ -34,11 +34,13 @@ Each Mac has its own private key at `~/.config/fnox/age.txt`. Never copy or sync
 Once iCloud has synced, run on the new Mac:
 
 ```sh
-fnox list     # same names as on the other Macs
-fnox check    # exits 0
+fnox list                    # same names as on the other Macs
+fnox check --all --strict    # exits 0
 ```
 
-`fnox check` reports problems without printing values. Then add any secrets that only the new Mac had: `fnox set --global NAME`, with the value from stdin or the prompt. If a name exists in both places with different values, decide which one keeps the name first.
+This decrypts every secret without printing values. Keep both flags: plain `fnox check` passes even when this Mac can't open the store.
+
+Then add any secrets that only the new Mac had: `fnox set --global NAME`, with the value from stdin or the prompt. If a name exists in both places with different values, decide which one keeps the name first.
 
 ## Day to day
 
