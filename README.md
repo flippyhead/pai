@@ -10,6 +10,7 @@ plugins/peter/
 RESOLVER.md                       trigger phrase -> skill
 instructions/                     global agent instructions (see below)
 tools/dashboard/                  local "In flight" page: node tools/dashboard/server.ts
+tools/fnox-new-mac.md             add a Mac to the shared fnox secret store
 ```
 
 ## Install (Claude Code)
