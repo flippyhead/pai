@@ -5,6 +5,7 @@
 - Changes land through a pull request. When the work is ready, open the PR without asking and land it with the pr-ship skill. A repo's AGENTS.md may allow docs-only commits straight to `main`.
 - Process: superpowers skills for brainstorming, plans, test-first work and debugging; pr-ship for landing. Size the process to the task; a one-line fix doesn't need a plan.
 - Make the smallest change that works: reuse what the repo already has, no speculative abstractions, no new dependency for a few lines.
+- The change portal is our own tool; never let what it can see or edit shape a project's design.
 - Before writing setup steps for a tool or service, check what's already configured (env files, commits, deployments) and cover only what's missing.
 - Estimate agent work in session-days, from counts in the code (files, call sites, tests). List review and production-risk time separately.
 
